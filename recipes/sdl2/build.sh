@@ -3,10 +3,14 @@ VERSION="2.32.10"
 URL="https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz"
 SHA256="5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165"
 
-build_sdl2() {
+# Build an SDL tree without installing it into the shared sysroot.
+# ScummVM uses the same recipe with its own driver source and staging directory.
+build_sdl2_tree() {
+    local staging_destination="$1"
+    local work_directory="$2"
+    local video_driver="$3"
+    local source_directory="${work_directory}/SDL2-${VERSION}"
     banner "Building: SDL2 ${VERSION}"
-    local staging_destination="${STAGING}/sdl2"
-    local source_directory="${WORK}/SDL2-${VERSION}"
     rm -rf "$staging_destination" "${source_directory}"
 
     # SDL2 links -lsparc_fb -lsparc_input. If those packages were cached
@@ -16,9 +20,10 @@ build_sdl2() {
 
     download "${URL}" "${SOURCES}/SDL2-${VERSION}.tar.gz"
     verify_sha256 "${SOURCES}/SDL2-${VERSION}.tar.gz" "${SHA256}"
-    cd "$WORK" && tar xf "${SOURCES}/SDL2-${VERSION}.tar.gz"
+    mkdir -p "${work_directory}" || return 1
+    tar xf "${SOURCES}/SDL2-${VERSION}.tar.gz" -C "${work_directory}" || return 1
 
-    cd "${source_directory}"
+    cd "${source_directory}" || return 1
 
     # SDL2 dropped official Solaris support ~2.0.20 but all Solaris code paths
     # are still intact in 2.30.x (Sun audio, X11 video, pthreads, filesystem).
@@ -152,7 +157,7 @@ build_sdl2() {
     log "  Copying SPARC framebuffer video backend sources..."
     mkdir -p src/video/sparcfb
     cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_video.h" src/video/sparcfb/
-    cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_video.c" src/video/sparcfb/
+    cp "${video_driver}" src/video/sparcfb/SDL_sparcfb_video.c || return 1
     cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_input_geometry.h" src/video/sparcfb/
     cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_dirty.h" src/video/sparcfb/
     cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_nibble.h" src/video/sparcfb/
@@ -269,10 +274,16 @@ SSTRULES
     sed -i "s|-R${SYSROOT}/usr/openwin/lib|-R/usr/openwin/lib|g" Makefile
 
     log "  Building SDL2..."
-    logged_make "${LOGS}/sdl2-make.log" -j"${NPROC}"
+    logged_make "${LOGS}/sdl2-make.log" -j"${NPROC}" || return 1
 
     log "  Installing SDL2 to staging..."
-    logged_make "${LOGS}/sdl2-install.log" install DESTDIR="${staging_destination}"
+    logged_make "${LOGS}/sdl2-install.log" install DESTDIR="${staging_destination}" || return 1
+}
+
+build_sdl2() {
+    local staging_destination="${STAGING}/sdl2"
+    build_sdl2_tree "${staging_destination}" "${WORK}" \
+        "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_video.c" || return 1
 
     # Stage headers, libs, and pkgconfig for downstream SDL2 satellite libraries
     cp -rP "${staging_destination}${PREFIX}/lib"/libSDL2*.so* "${SYSROOT}${PREFIX}/lib/" 2>/dev/null || true
