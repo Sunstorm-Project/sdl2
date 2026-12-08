@@ -1,0 +1,37 @@
+--- a/src/audio/SDL_audio.c
++++ b/src/audio/SDL_audio.c
+@@ -733,7 +733,34 @@
+         if (SDL_AtomicGet(&device->paused)) {
+             SDL_memset(data, device->callbackspec.silence, data_len);
+         } else {
++            /* SST: optional callback timing — SDL_AUDIO_CALLBACK_PROFILE=1
++             * logs avg/max/over-50ms per 50 callbacks so we can see whether
++             * scumm's mixer is the bottleneck (long callback time) vs
++             * audio LWP scheduling (short callback time but rare). */
++            static int sst_prof = -1;
++            static long sst_total_us = 0, sst_max_us = 0, sst_over50 = 0, sst_calls = 0;
++            struct timeval _t0, _t1;
++            long us;
++            const char *_e;
++            if (sst_prof < 0) {
++                _e = SDL_getenv("SDL_AUDIO_CALLBACK_PROFILE");
++                sst_prof = (_e && _e[0] == '1') ? 1 : 0;
++            }
++            if (sst_prof) gettimeofday(&_t0, NULL);
+             callback(udata, data, data_len);
++            if (sst_prof) {
++                gettimeofday(&_t1, NULL);
++                us = (_t1.tv_sec - _t0.tv_sec) * 1000000L + (_t1.tv_usec - _t0.tv_usec);
++                sst_calls++;
++                sst_total_us += us;
++                if (us > sst_max_us) sst_max_us = us;
++                if (us > 50000) sst_over50++;
++                if ((sst_calls % 50) == 0) {
++                    fprintf(stderr, "SDL_audio: cb avg=%ldus max=%ldus over50ms=%ld/50 (data_len=%d)\n",
++                            sst_total_us / sst_calls, sst_max_us, sst_over50, data_len);
++                    sst_max_us = 0; sst_over50 = 0;
++                }
++            }
+         }
+         SDL_UnlockMutex(device->mixer_lock);
+ 

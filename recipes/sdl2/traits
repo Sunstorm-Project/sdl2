@@ -1,0 +1,15 @@
+# Package traits — SDL2
+# Simple DirectMedia Layer; video blitting, audio mixing, event dispatch.
+# Manages its own threads for audio/video; large working set for framebuffers.
+# VIS beneficial for pixel format conversion and surface blitting.
+workload_profileable=yes
+loop_heavy=yes
+threads_self_managed=yes
+alias_clean=no
+alignment_clean=yes
+strict_fp=no
+mp_candidate=no
+large_locality_sensitive=yes
+vis_beneficial=yes
+hot_paths=yes
+expected_outputs=headers,library

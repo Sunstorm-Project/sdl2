@@ -1,0 +1,93 @@
+--- a/src/audio/sun/SDL_sunaudio.c
++++ b/src/audio/sun/SDL_sunaudio.c
+@@ -31,6 +31,11 @@
+ #include <sys/audioio.h>
+ #include <sys/time.h>
+ #include <unistd.h>
++
++#include <sys/priocntl.h>
++#include <sys/rtpriocntl.h>
++#include <sys/tspriocntl.h>
++#include <sys/lwp.h>
+ 
+ #include "SDL_timer.h"
+ #include "SDL_audio.h"
+@@ -378,6 +383,70 @@
+         sample = 0x80;
+     }
+     return (mask & sample);
++}
++
++/* SST: Bump audio LWP priority on Solaris so the mixer callback can
++ * preempt the main thread when the buffer needs refilling.  Default
++ * OFF — opt in via SDL_AUDIO_PRIOCNTL=ts (TS upri-max, gentle) or
++ * SDL_AUDIO_PRIOCNTL=rt (RT class, instant preempt).  RT on a
++ * single-CPU box wedged the test machine even at rt_pri=30, so
++ * neither setting is the default — the user has to ask for it
++ * explicitly per run.  No env, no priocntl call. */
++static void
++SUNAUDIO_ThreadInit(_THIS)
++{
++    const char *mode = SDL_getenv("SDL_AUDIO_PRIOCNTL");
++    pcinfo_t info;
++    pcparms_t parms;
++
++    if (mode == NULL || *mode == '\0' || SDL_strcasecmp(mode, "off") == 0) {
++        return;  /* default: leave audio thread at inherited TS priority */
++    }
++
++    if (SDL_strcasecmp(mode, "rt") == 0) {
++        fprintf(stderr, "SDL_sunaudio: SDL_AUDIO_PRIOCNTL=rt — trying RT class on LWP %d\n",
++                (int)_lwp_self());
++        SDL_memset(&info, 0, sizeof(info));
++        SDL_strlcpy(info.pc_clname, "RT", sizeof(info.pc_clname));
++        if (priocntl(0, 0, PC_GETCID, (caddr_t)&info) != -1) {
++            rtparms_t *rtparms = (rtparms_t *)parms.pc_clparms;
++            SDL_memset(&parms, 0, sizeof(parms));
++            parms.pc_cid = info.pc_cid;
++            rtparms->rt_pri = 10;          /* low RT — leaves room for kernel + sys */
++            rtparms->rt_tqsecs = 0;
++            rtparms->rt_tqnsecs = RT_TQDEF;
++            if (priocntl(P_LWPID, _lwp_self(), PC_SETPARMS, (caddr_t)&parms) != -1) {
++                fprintf(stderr, "SDL_sunaudio: RT class engaged, rt_pri=10\n");
++                return;
++            }
++            fprintf(stderr, "SDL_sunaudio: RT PC_SETPARMS failed errno=%d (no privilege?)\n", errno);
++        } else {
++            fprintf(stderr, "SDL_sunaudio: RT PC_GETCID failed errno=%d\n", errno);
++        }
++        return;  /* don't silently fall through to TS — user asked for RT */
++    }
++
++    if (SDL_strcasecmp(mode, "ts") == 0) {
++        fprintf(stderr, "SDL_sunaudio: SDL_AUDIO_PRIOCNTL=ts — raising TS upri on LWP %d\n",
++                (int)_lwp_self());
++        SDL_memset(&info, 0, sizeof(info));
++        SDL_strlcpy(info.pc_clname, "TS", sizeof(info.pc_clname));
++        if (priocntl(0, 0, PC_GETCID, (caddr_t)&info) != -1) {
++            tsparms_t *tsparms = (tsparms_t *)parms.pc_clparms;
++            SDL_memset(&parms, 0, sizeof(parms));
++            parms.pc_cid = info.pc_cid;
++            tsparms->ts_upri = 60;
++            tsparms->ts_uprilim = TS_NOCHANGE;
++            if (priocntl(P_LWPID, _lwp_self(), PC_SETPARMS, (caddr_t)&parms) != -1) {
++                fprintf(stderr, "SDL_sunaudio: TS class set with ts_upri=60\n");
++            } else {
++                fprintf(stderr, "SDL_sunaudio: TS PC_SETPARMS failed errno=%d\n", errno);
++            }
++        }
++        return;
++    }
++
++    fprintf(stderr, "SDL_sunaudio: SDL_AUDIO_PRIOCNTL=%s not recognized (use off|ts|rt)\n", mode);
+ }
+ 
+ static SDL_bool SUNAUDIO_Init(SDL_AudioDriverImpl * impl)
+@@ -389,6 +458,7 @@
+     impl->WaitDevice = SUNAUDIO_WaitDevice;
+     impl->GetDeviceBuf = SUNAUDIO_GetDeviceBuf;
+     impl->CloseDevice = SUNAUDIO_CloseDevice;
++    impl->ThreadInit  = SUNAUDIO_ThreadInit;
+ 
+     impl->AllowsArbitraryDeviceNames = SDL_TRUE;
+ 

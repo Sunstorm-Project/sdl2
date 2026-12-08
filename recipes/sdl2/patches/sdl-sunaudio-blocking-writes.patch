@@ -1,0 +1,14 @@
+--- a/src/audio/SDL_audiodev_c.h
++++ b/src/audio/SDL_audiodev_c.h
+@@ -27,7 +27,10 @@
+ #include "SDL_sysaudio.h"
+ 
+ /* Open the audio device for playback, and don't block if busy */
+-/* #define USE_BLOCKING_WRITES */
++/* SST: blocking writes on Solaris 7 sun-audio backend. The non-blocking
++ * default returns EAGAIN as soon as the kernel buffer fills, leaving
++ * scummvm with intermittent audio gaps; blocking lets the kernel pace us. */
++#define USE_BLOCKING_WRITES
+ 
+ #ifdef USE_BLOCKING_WRITES
+ #define OPEN_FLAGS_OUTPUT O_WRONLY

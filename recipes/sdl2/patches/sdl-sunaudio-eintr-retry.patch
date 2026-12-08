@@ -1,0 +1,47 @@
+--- a/src/audio/sun/SDL_sunaudio.c
++++ b/src/audio/sun/SDL_sunaudio.c
+@@ -141,20 +141,36 @@
+ #ifdef DEBUG_AUDIO
+         CheckUnderflow(this);
+ #endif
+-        if (write(this->hidden->audio_fd, this->hidden->ulaw_buf,
+-            this->hidden->fragsize) < 0) {
+-            /* Assume fatal error, for now */
+-            SDL_OpenedAudioDeviceDisconnected(this);
++        /* SST: retry on EINTR. scummvm's game-timer SIGALRM can
++         * interrupt a blocking write() and a single failure was treated
++         * as fatal, permanently disconnecting /dev/audio. Retry instead. */
++        {
++            ssize_t n_written;
++            do {
++                n_written = write(this->hidden->audio_fd,
++                                  this->hidden->ulaw_buf,
++                                  this->hidden->fragsize);
++            } while (n_written < 0 && errno == EINTR);
++            if (n_written < 0) {
++                SDL_OpenedAudioDeviceDisconnected(this);
++            }
+         }
+         this->hidden->written += this->hidden->fragsize;
+     } else {
+ #ifdef DEBUG_AUDIO
+         CheckUnderflow(this);
+ #endif
+-        if (write(this->hidden->audio_fd, this->hidden->mixbuf,
+-            this->spec.size) < 0) {
+-            /* Assume fatal error, for now */
+-            SDL_OpenedAudioDeviceDisconnected(this);
++        /* SST: same EINTR retry as the u-law branch above. */
++        {
++            ssize_t n_written;
++            do {
++                n_written = write(this->hidden->audio_fd,
++                                  this->hidden->mixbuf,
++                                  this->spec.size);
++            } while (n_written < 0 && errno == EINTR);
++            if (n_written < 0) {
++                SDL_OpenedAudioDeviceDisconnected(this);
++            }
+         }
+         this->hidden->written += this->hidden->fragsize;
+     }

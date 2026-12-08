@@ -1,0 +1,58 @@
+Polling SemWait on Solaris (in src/thread/generic/SDL_syssem.c).
+
+Solaris 7 libthread T1's pthread_cond_timedwait -> cond_timedwait ->
+_cmutex_lock can wedge re-acquiring the cond's internal mutex on
+wake even when no thread holds it (lost wakeup / corrupted
+mutex-owner state under contention). pstack of a wedged scummvm
+shows the SDL_OpenAudio caller stuck in _mutex_adaptive_lock while
+the audio thread has already moved past sem_post and is in the
+WaitDevice nanosleep loop.
+
+The SST cross-build configures SDL2 with --disable-pthread-sem
+(POSIX 1003.1b sem_t on Solaris 7 is also broken), so SDL2 falls back
+to src/thread/generic/SDL_syssem.c — a sem composed from SDL_mutex +
+SDL_cond. That generic SemWaitTimeout is what wedges, not pthread/.
+
+Patch: on Solaris, swap the SDL_CondWaitTimeout retry loop for a 1 ms
+spin-poll on SDL_SemTryWait (which uses SDL_LockMutex /
+SDL_UnlockMutex only — no cond_wait, so no _cmutex_lock path).
+For SDL_OpenAudio's one-shot startup handshake — the only
+contended SemWait scummvm hits — the cadence is invisible.
+
+--- a/src/thread/generic/SDL_syssem.c
++++ b/src/thread/generic/SDL_syssem.c
+@@ -148,6 +148,26 @@
+         return SDL_SemTryWait(sem);
+     }
+ 
++#if defined(__sun)
++    /* Solaris 7 libthread T1's pthread_cond_timedwait + cond_timedwait +
++     * _cmutex_lock can wedge re-acquiring the cond's internal mutex on
++     * wake even when no thread holds it (lost wakeup / corrupted
++     * mutex-owner state). SDL_OpenAudio's startup-handshake SemWait
++     * never returns. Bypass cond_wait entirely with a 1 ms poll on
++     * SemTryWait, which uses pthread_mutex_lock alone. */
++    {
++        Uint32 end = (timeout == SDL_MUTEX_MAXWAIT) ? 0
++                                                    : SDL_GetTicks() + timeout;
++        retval = SDL_MUTEX_TIMEDOUT;
++        while ((retval = SDL_SemTryWait(sem)) == SDL_MUTEX_TIMEDOUT) {
++            if (timeout != SDL_MUTEX_MAXWAIT
++                && SDL_TICKS_PASSED(SDL_GetTicks(), end)) {
++                break;
++            }
++            SDL_Delay(1);
++        }
++    }
++#else
+     SDL_LockMutex(sem->count_lock);
+     ++sem->waiters_count;
+     retval = 0;
+@@ -160,6 +180,7 @@
+         --sem->count;
+     }
+     SDL_UnlockMutex(sem->count_lock);
++#endif
+ 
+     return retval;
+ }
