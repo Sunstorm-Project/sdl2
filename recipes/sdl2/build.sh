@@ -159,15 +159,15 @@ build_sdl2_tree() {
     cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_nibble.h" src/video/sparcfb/
     cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_scale2.h" "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_text.h" src/video/sparcfb/
     cp "${PACKAGES_DIR}/sdl2/patches/SDL_sparcfb_sunkeys.h" src/video/sparcfb/
-    cp "${PACKAGES_DIR}/sparc-fb/tcx_mode_client.h" src/video/sparcfb/
-    # sparc_fb header — installed to sysroot by SSTspfb package, or
+    cp "${PACKAGES_DIR}/sparchw/source/tcx_mode_client.h" src/video/sparcfb/
+    # sparc_fb header — installed to sysroot by SSTsphw package, or
     # fallback to source package dir.
     cp "${SYSROOT}${PREFIX}/include/sparc_fb.h" src/video/sparcfb/ 2>/dev/null \
-        || cp "${PACKAGES_DIR}/sparc-fb/sparc_fb.h" src/video/sparcfb/ \
+        || cp "${PACKAGES_DIR}/sparchw/source/sparc_fb.h" src/video/sparcfb/ \
         || { log "  ERROR: sparc_fb.h not found"; return 1; }
-    # sparc_input.h — installed to sysroot by SSTspin, or fallback to source
+    # sparc_input.h — installed to sysroot by SSTsphw, or fallback to source
     cp "${SYSROOT}${PREFIX}/include/sparc_input.h" src/video/sparcfb/ 2>/dev/null \
-        || cp "${PACKAGES_DIR}/sparc-input/sparc_input.h" src/video/sparcfb/ \
+        || cp "${PACKAGES_DIR}/sparchw/source/sparc_input.h" src/video/sparcfb/ \
         || { log "  ERROR: sparc_input.h not found"; return 1; }
     log "  Installed sparc_fb.h + sparc_input.h to sparcfb driver"
 
