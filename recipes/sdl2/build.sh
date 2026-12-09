@@ -13,13 +13,9 @@ build_sdl2_tree() {
     banner "Building: SDL2 ${VERSION}"
     rm -rf "$staging_destination" "${source_directory}"
 
-    # SDL2 links -lsparc_fb -lsparc_input. If those packages were cached
-    # this run, their staging dir was never populated; ensure_staged
-    # re-extracts from the OUTPUT tarball so the linker can find them.
-    ensure_staged sparc-fb sparc-input
-
-    download "${URL}" "${SOURCES}/SDL2-${VERSION}.tar.gz"
-    verify_sha256 "${SOURCES}/SDL2-${VERSION}.tar.gz" "${SHA256}"
+    ensure_deps sdl2 || return 1
+    download "${URL}" "${SOURCES}/SDL2-${VERSION}.tar.gz" || return 1
+    verify_sha256 "${SOURCES}/SDL2-${VERSION}.tar.gz" "${SHA256}" || return 1
     mkdir -p "${work_directory}" || return 1
     tar xf "${SOURCES}/SDL2-${VERSION}.tar.gz" -C "${work_directory}" || return 1
 
@@ -272,6 +268,9 @@ SSTRULES
     # configure's X11 detection can embed the build SDK as a runtime path.
     # Keep cross-link search paths, but use the real target X11 runtime path.
     sed -i "s|-R${SYSROOT}/usr/openwin/lib|-R/usr/openwin/lib|g" Makefile
+    # Pass libiconv straight to the linker. The staged .la file would
+    # make libtool add the build sysroot to the target runtime path.
+    sed -i 's| -liconv| -Wl,-liconv|g' Makefile
 
     log "  Building SDL2..."
     logged_make "${LOGS}/sdl2-make.log" -j"${NPROC}" || return 1
